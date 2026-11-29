@@ -21,7 +21,7 @@
     "2116497790993887402",
     "2116489873062350907"
   ],
-  "TWEET_LAST_DAY": "2026-11-28",
+  "TWEET_LAST_DAY": "2026-11-29",
   "TWEET_COUNT_TODAY": 0,
   "NEWS_DATABASE": [
     {
@@ -2294,7 +2294,7 @@
   "LAST_REPORT_TIME": 1795901680680,
   "APIFY_MONTH": "2026-11",
   "APIFY_ITEMS": 2170,
-  "APIFY_LAST_FETCH": 1795901606788,
+  "APIFY_LAST_FETCH": 1795920615513,
   "MISTAKE_STATS": {
     "جعل محتوا/مصاحبه": 137,
     "تیتر کلی": 7,
@@ -2303,7 +2303,7 @@
     "متن کوتاه": 1
   },
   "TWEET_LAST_FETCH_DIAG": {
-    "at": "2026-11-28T21:33:26.788Z",
+    "at": "2026-11-29T02:50:15.513Z",
     "fetched": 0,
     "fresh": 0,
     "demo": false,
@@ -2313,5 +2313,5 @@
   },
   "TWEET_ALERT_ACTIVE": true,
   "TWEET_ALERT_AT": 1795901606788,
-  "TWEET_STATUS_DAY": "2026-11-28"
+  "TWEET_STATUS_DAY": "2026-11-29"
 }
