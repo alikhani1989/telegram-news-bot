@@ -2294,7 +2294,7 @@
   "LAST_REPORT_TIME": 1796003396114,
   "APIFY_MONTH": "2026-11",
   "APIFY_ITEMS": 2170,
-  "APIFY_LAST_FETCH": 1796003323116,
+  "APIFY_LAST_FETCH": 1796036717916,
   "MISTAKE_STATS": {
     "جعل محتوا/مصاحبه": 137,
     "تیتر کلی": 7,
@@ -2303,7 +2303,7 @@
     "متن کوتاه": 1
   },
   "TWEET_LAST_FETCH_DIAG": {
-    "at": "2026-11-30T01:48:43.116Z",
+    "at": "2026-11-30T11:05:17.916Z",
     "fetched": 0,
     "fresh": 0,
     "demo": false,
@@ -2312,6 +2312,6 @@
     "error": "Apify: User was not found or authentication token is not valid"
   },
   "TWEET_ALERT_ACTIVE": true,
-  "TWEET_ALERT_AT": 1796003323116,
+  "TWEET_ALERT_AT": 1796036717916,
   "TWEET_STATUS_DAY": "2026-11-30"
 }
