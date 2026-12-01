@@ -21,7 +21,7 @@
     "2116497790993887402",
     "2116489873062350907"
   ],
-  "TWEET_LAST_DAY": "2026-11-30",
+  "TWEET_LAST_DAY": "2026-12-01",
   "TWEET_COUNT_TODAY": 0,
   "NEWS_DATABASE": [
     {
@@ -2278,32 +2278,21 @@
     "تصویب طرح راهبردی هرمز در کمیسیون امنیت ملی",
     "دشمن خریدار مذاکره است؛ باید زانو بزند"
   ],
-  "PUBLISHED_NEWS": [
-    {
-      "title": "✴️ تصویب طرح راهبردی هرمز در کمیسیون امنیت ملی",
-      "source_link": "https://www.afkarnews.com/fa/tiny/news-1419597",
-      "timestamp": 1796003394167
-    },
-    {
-      "title": "✴️ دشمن خریدار مذاکره است؛ باید زانو بزند",
-      "source_link": "https://www.afkarnews.com/fa/tiny/news-1419598",
-      "timestamp": 1796003395142
-    }
-  ],
-  "LAST_PROCESSED_SNIPPET": "نایب رئیس کمیسیون امنیت ملی: دشمن خریدار مذاکره اس",
-  "LAST_REPORT_TIME": 1796003396114,
-  "APIFY_MONTH": "2026-11",
-  "APIFY_ITEMS": 2170,
-  "APIFY_LAST_FETCH": 1796036717916,
+  "PUBLISHED_NEWS": [],
+  "LAST_PROCESSED_SNIPPET": "روایت نایب رئیس اول مجلس از برگزاری جلسات حتی در ز",
+  "LAST_REPORT_TIME": 1796084221167,
+  "APIFY_MONTH": "2026-12",
+  "APIFY_ITEMS": 0,
+  "APIFY_LAST_FETCH": 1796084148183,
   "MISTAKE_STATS": {
-    "جعل محتوا/مصاحبه": 137,
+    "جعل محتوا/مصاحبه": 139,
     "تیتر کلی": 7,
     "متن غیرفارسی": 6,
     "سمت اشتباه": 2,
     "متن کوتاه": 1
   },
   "TWEET_LAST_FETCH_DIAG": {
-    "at": "2026-11-30T11:05:17.916Z",
+    "at": "2026-12-01T00:15:48.183Z",
     "fetched": 0,
     "fresh": 0,
     "demo": false,
@@ -2312,6 +2301,6 @@
     "error": "Apify: User was not found or authentication token is not valid"
   },
   "TWEET_ALERT_ACTIVE": true,
-  "TWEET_ALERT_AT": 1796036717916,
-  "TWEET_STATUS_DAY": "2026-11-30"
+  "TWEET_ALERT_AT": 1796084148183,
+  "TWEET_STATUS_DAY": "2026-12-01"
 }
