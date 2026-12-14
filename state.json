@@ -21,7 +21,7 @@
     "2116497790993887402",
     "2116489873062350907"
   ],
-  "TWEET_LAST_DAY": "2026-12-13",
+  "TWEET_LAST_DAY": "2026-12-14",
   "TWEET_COUNT_TODAY": 0,
   "NEWS_DATABASE": [
     {
@@ -2313,7 +2313,7 @@
   "LAST_REPORT_TIME": 1797171045181,
   "APIFY_MONTH": "2026-12",
   "APIFY_ITEMS": 0,
-  "APIFY_LAST_FETCH": 1797170962359,
+  "APIFY_LAST_FETCH": 1797225262217,
   "MISTAKE_STATS": {
     "جعل محتوا/مصاحبه": 140,
     "تیتر کلی": 7,
@@ -2322,7 +2322,7 @@
     "متن کوتاه": 2
   },
   "TWEET_LAST_FETCH_DIAG": {
-    "at": "2026-12-13T14:09:22.359Z",
+    "at": "2026-12-14T05:14:22.217Z",
     "fetched": 0,
     "fresh": 0,
     "demo": false,
@@ -2331,6 +2331,6 @@
     "error": "Apify: User was not found or authentication token is not valid"
   },
   "TWEET_ALERT_ACTIVE": true,
-  "TWEET_ALERT_AT": 1797170962359,
-  "TWEET_STATUS_DAY": "2026-12-13"
+  "TWEET_ALERT_AT": 1797225262218,
+  "TWEET_STATUS_DAY": "2026-12-14"
 }
