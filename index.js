@@ -1143,6 +1143,10 @@ async function fetchRSSNews() {
           const title = titleMatch[1].trim();
           const description = descMatch ? descMatch[1].trim() : '';
           const link = linkMatch[1].trim();
+          // عکس خبر از enclosure یا media در فید (برای سایت‌هایی مثل ایرنا/ایسنا که صفحه‌شان og:image نمی‌دهد)
+          const encMatch = item.match(/<(?:enclosure|media:content|media:thumbnail)[^>]+url="([^"]+)"/i);
+          const descImgMatch = description.match(/<img[^>]+src="([^"]+)"/i);
+          const imageUrl = (encMatch && encMatch[1]) || (descImgMatch && descImgMatch[1]) || '';
           const fullText = title + ' ' + description;
           const isRelevant = PARLIAMENT_KEYWORDS.some(kw => fullText.includes(kw));
           if (isRelevant && description.length > 50) {
@@ -1150,7 +1154,8 @@ async function fetchRSSNews() {
               title,
               description: description.replace(/<[^>]*>/gm, ' ').replace(/\s+/g, ' ').trim(),
               link,
-              source: feed.name
+              source: feed.name,
+              imageUrl
             });
           }
         }
@@ -2174,16 +2179,18 @@ async function main() {
     // اولویت: ICANA، بعد صفحه‌های اختصاصی مجلس (مهر/خبرآنلاین)، بعد بقیه فیدها
     const rssRank = (r) => (r.source === 'ICANA' ? 0 : (r.dedicated ? 1 : 2));
     const sortedRss = rssNews.slice().sort((a, b) => rssRank(a) - rssRank(b));
-    const publishedLinks = new Set((state.PUBLISHED_NEWS || []).map(p => String(p.source_link || '').split('?')[0].replace(/\/$/, '')).filter(Boolean));
+    const normLink = (u) => String(u || '').split('?')[0].split('#')[0].replace(/\/$/, '');
+    const publishedLinks = new Set((state.PUBLISHED_NEWS || []).map(p => normLink(p.source_link)).filter(Boolean));
     let rssIndex = 0;
     const rssOriginalMap = {}; // لینک → متن اصلی برای تأیید صفر توکنی
+    const rssImageMap = {}; // لینک → عکس موجود در فید RSS
     const MAX_RSS = 5; // حداکثر ۵ خبر؛ از هر منبع فقط ۱ خبر برای تنوع
     const perSourceCount = {};
     for (const rss of sortedRss) {
       if (rssIndex >= MAX_RSS) break;
       const srcKey = rss.source || '';
       if ((perSourceCount[srcKey] || 0) >= 1) continue;
-      const cleanLink = String(rss.link || '').split('?')[0].replace(/\/$/, '');
+      const cleanLink = normLink(rss.link);
       if (cleanLink && publishedLinks.has(cleanLink)) continue;
       if (rss.description && rss.description.length > 50) {
         // متن ورودی به مدل: تیتر + خلاصه (حداکثر ۸۰۰ کاراکتر) تا توکن کم شود
@@ -2193,7 +2200,9 @@ async function main() {
         if (fullText.length > 800) fullText = fullText.substring(0, 800) + '...';
         perSourceCount[srcKey] = (perSourceCount[srcKey] || 0) + 1;
         rssOriginalMap[rss.link] = fullText;
+        if (rss.imageUrl) rssImageMap[cleanLink] = rss.imageUrl;
         recentMessages += "\n\n===== NEWS RSS " + (rssIndex + 1) + " =====\n";
+        if (rss.imageUrl) recentMessages += "[تصویر: " + rss.imageUrl + "]\n";
         recentMessages += "[لینک منبع: " + rss.link + "]\n";
         recentMessages += "[منبع: " + rss.source + "]\n";
         recentMessages += fullText;
@@ -2422,6 +2431,16 @@ async function main() {
         }
       }
       
+      // ۱ب. اگر OG پیدا نشد، از عکس فید RSS استفاده کن (ایرنا/ایسنا صفحه‌شان og:image نمی‌دهد)
+      if (!hasValidImage && item.source_link) {
+        const rssImg = rssImageMap[normLink(item.source_link)];
+        if (rssImg && rssImg.startsWith("http") && rssImg.length > 20) {
+          item.image_url = rssImg;
+          hasValidImage = true;
+          console.log("  📷 عکس از RSS پیدا شد:", rssImg.substring(0, 60));
+        }
+      }
+
       // ۲. اگر OG پیدا نشد، از عکس AI استفاده کن (فقط اگر معتبر باشد)
       if (!hasValidImage && item.image_url && item.image_url.startsWith("http") && !item.image_url.includes("telesco.pe") && item.image_url.length > 20) {
         hasValidImage = true;
