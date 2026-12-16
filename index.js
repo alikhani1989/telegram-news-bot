@@ -4,7 +4,6 @@ const fs = require("fs");
 const path = require("path");
 const { execSync } = require("child_process");
 const os = require("os");
-const tweetCard = require("./tweet-card");
 
 // ==========================================
 // تنظیمات
@@ -21,6 +20,7 @@ function loadConfig() {
   if (process.env.BOT_TOKEN) envConfig.BOT_TOKEN = process.env.BOT_TOKEN;
   if (process.env.DESTINATION_CHAT_ID) envConfig.DESTINATION_CHAT_ID = process.env.DESTINATION_CHAT_ID;
   if (process.env.SOURCE_CHANNEL_ID) envConfig.SOURCE_CHANNEL_ID = process.env.SOURCE_CHANNEL_ID;
+  if (process.env.SOURCE_MODE) envConfig.SOURCE_MODE = process.env.SOURCE_MODE;
   let fileConfig = {};
   if (fs.existsSync(CONFIG_FILE)) {
     fileConfig = JSON.parse(fs.readFileSync(CONFIG_FILE, "utf8"));
@@ -1022,6 +1022,9 @@ const RSS_FEEDS = [
 const HTML_SOURCES = [
   { name: 'MajlisRC', url: 'https://rc.majlis.ir/fa/news', source: 'مرکز پژوهش‌های مجلس', parser: 'majlisrc' },
   { name: 'DMK', url: 'https://dmk.ir/fa', source: 'دیوان محاسبات کشور', parser: 'dmk' },
+  // صفحه‌های اختصاصی «مجلس» خبرگزاری‌ها (بدون فید RSS)
+  { name: 'MehrParliament', url: 'https://www.mehrnews.com/service/Politic/Parliament', base: 'https://www.mehrnews.com', source: 'مهر', parser: 'parliament', dedicated: true },
+  { name: 'KhabaronlineParliament', url: 'https://www.khabaronline.ir/service/Politics/parliament', base: 'https://www.khabaronline.ir', source: 'خبرآنلاین', parser: 'parliament', dedicated: true },
 ];
 
 const PARLIAMENT_KEYWORDS = ['مجلس', 'نماینده', 'کمیسیون', 'شورای نگهبان', 'طرح', 'قانون', 'بودجه', 'فراکسیون', 'استیضاح', 'دیوان محاسبات'];
@@ -1058,6 +1061,25 @@ function parseMajlisRCNews(html) {
       description: stripHtmlToText(desc) || cleanTitle,
       link,
       source: 'مرکز پژوهش‌های مجلس',
+    });
+  }
+  return items;
+}
+
+// صفحه‌های اختصاصی مجلس (مهر، خبرآنلاین): کارت‌های h3 + p
+function parseParliamentNews(html, baseUrl, sourceName) {
+  const items = [];
+  const re = /<h3>\s*<a href="(\/news\/\d+\/[^"]+)"[^>]*>([\s\S]*?)<\/a>\s*<\/h3>\s*<p>([\s\S]*?)<\/p>/g;
+  let m;
+  while ((m = re.exec(String(html || ''))) !== null) {
+    const title = stripHtmlToText(m[2]);
+    const desc = stripHtmlToText(m[3]);
+    if (!title) continue;
+    items.push({
+      title,
+      description: desc || title,
+      link: String(baseUrl || '').replace(/\/$/, '') + m[1],
+      source: sourceName,
     });
   }
   return items;
@@ -1143,12 +1165,16 @@ async function fetchRSSNews() {
     try {
       const html = await fetchHtmlPage(src.url);
       if (!html) throw new Error('صفحه خوانده نشد');
-      const parsed = src.parser === 'majlisrc' ? parseMajlisRCNews(html) : parseDMKNews(html);
+      const parsed = src.parser === 'majlisrc'
+        ? parseMajlisRCNews(html)
+        : (src.parser === 'parliament' ? parseParliamentNews(html, src.base, src.source) : parseDMKNews(html));
       let kept = 0;
       for (const item of parsed) {
         const fullText = item.title + ' ' + item.description;
-        const isRelevant = PARLIAMENT_KEYWORDS.some(kw => fullText.includes(kw));
-        if (isRelevant && item.description.length > 20) {
+        // صفحه‌های اختصاصی مجلس از قبل فیلتر شده‌اند؛ بقیه با کلیدواژه
+        const isRelevant = src.dedicated || PARLIAMENT_KEYWORDS.some(kw => fullText.includes(kw));
+        if (isRelevant && item.description.length > (src.dedicated ? 10 : 20)) {
+          if (src.dedicated) item.dedicated = true;
           allNews.push(item);
           kept++;
         }
@@ -1160,491 +1186,6 @@ async function fetchRSSNews() {
   }
 
   return allNews;
-}
-
-// ==========================================
-// منبع توییتر: لیست نمایندگان مجلس
-// خواندن با Apify (پلن رایگان = ۵ دلار اعتبار ماهانه، بدون کارت بانکی)
-// نکته: متن توییت خام و بدون AI منتشر می‌شود → نه جعلی دارد، نه هزینه‌ی مدل
-// ==========================================
-// اکتور قدیمی (twitter-list-scraper) از کار افتاده و فقط {"demo":true} برمی‌گرداند؛
-// این یکی با همان لیست و همان قیمت کار می‌کند
-const APIFY_TWITTER_ACTOR = 'apidojo~tweet-scraper';
-const APIFY_BASE = 'https://api.apify.com/v2/acts/' + APIFY_TWITTER_ACTOR + '/run-sync-get-dataset-items';
-
-// توییت فقط وقتی منتشر می‌شود که به کار مجلس ربط داشته باشد
-// فیلتر موضوع کلمات کلیدی حذف شد (به درخواست صاحب کانال): هرچه نماینده نوشته
-// منتشر می‌شود؛ فقط چیزهای بی‌محتوا (ری‌تویت/ریپلای/غیرفارسی/خیلی کوتاه) حذف می‌شود.
-
-// کارت تصویری: اگر مرورگر نبود یا رندر شکست خورد، خودکار به متن ساده برمی‌گردیم
-const TWEET_USE_CARD = !['0', 'false', 'no'].includes(String(process.env.TWEET_USE_CARD || '').toLowerCase());
-
-const TWEET_MIN_LEN = 40;   // توییت کوتاه («لایک») ارزش انتشار ندارد
-const TWEET_MAX_LEN = 700;  // متن خیلی بلند (رشته‌توییت) نصفه می‌ماند
-const TWEET_MAX_PER_RUN = 8;
-const TWEET_MAX_PER_DAY = 25;
-
-// ==========================================
-// تضمین هزینه‌ی صفر
-// Apify به‌ازای هر آیتم نتیجه هزیه می‌گیرد (فعلاً $0.40 به‌ازای ۱۰۰۰ آیتم) و اعتبار
-// رایگان حساب $5 در ماه است. اگر ربات هر ۳۰ دقیقه لیست را بخواند، ماهی $23 می‌شود.
-// بنابراین: (۱) فقط هر چند ساعت یک‌بار لیست خوانده می‌شود،(۲) هزینه‌ی ماه تا
-// عملاً برآورد و نگه‌داری می‌شود و پیش از رسیدن به سقف، خواندن متوقف می‌گردد.
-// ==========================================
-// انتخاب فعلی: هر ساعت، حداکثر ۱۲ آیتم ⇒ ۲۴×۱۲ = ۲۸۸ آیتم در روز ⇒ ماهی حدود $3.46
-// که زیر سقف $4 می‌ماند. (هر ۴ ساعت با ۳۰ آیتم ارزان‌تر بود: ماهی $2.16، ولی دیرتر
-// خبر می‌داد.) نرخ واقعی انتشار حدود ۹ توییت در روز است، پس ۱۲ آیتم در ساعت کافی است.
-const TWEET_FETCH_EVERY_HOURS = 1;   // فاصله‌ی خواندن لیست از سرویس
-const TWEET_FETCH_INTERVAL_MS = TWEET_FETCH_EVERY_HOURS * 3600000;
-const TWEET_FETCH_MAX_ITEMS = 12;    // سقف آیتم هر بار خواندن (روی هزینه اثر دارد)
-const APIFY_PRICE_PER_1K = 0.40;     // دلار به‌ازای ۱۰۰۰ آیتم
-const TWEET_MONTHLY_BUDGET_USD = 4;  // سقف هزینه‌ی ماهانه (کمتر از اعتبار ۵ دلاری)
-
-// زمان جاری (ملاموتبه جداسازی می‌شود تا تست بتواند زمان مجازی بدهد)
-function nowMs() { return Date.now(); }
-
-function escapeHtml(s) {
-  return String(s == null ? '' : s)
-    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}
-
-// اولین مقدار موجود بین یک یا چند منبع و چند کلید
-// مثال: tweetFirst([author, item], ['name','displayName']) → نام از author، وگرنه از خود توییت
-function tweetFirst(sources, keys) {
-  if (!Array.isArray(sources)) sources = [sources];
-  for (const src of sources) {
-    if (!src || typeof src !== 'object') continue;
-    for (const k of keys) {
-      const v = src[k];
-      if (v !== undefined && v !== null && v !== '') return v;
-    }
-  }
-  return '';
-}
-
-// لینک آواتار توییتر با پسوند _normal فقط ۴۸×۴۸ است و در کارت ۹۶×۹۶ کشیده و تار دیده می‌شود
-// ⇒ تبدیل به نسخه‌ی باکیفیت (۴۰۰×۴۰۰)
-function upgradeAvatarUrl(url) {
-  const u = String(url || '');
-  if (!u || !/^https?:\/\//.test(u)) return u;
-  if (/_normal(\.\w+)?(\?|$)/.test(u)) {
-    const bigger = u.replace(/_normal(\.\w+)?(\?|$)/, '_bigger$1$2');
-    if (/_bigger/.test(bigger)) return bigger;
-  }
-  // اگر پسوند اندازه‌ی صریح داشت، همان را به ۴۰۰ می‌رسانیم (۴۸/۷۳۷/۹۰۰ ...)
-  if (/(pbs\.twimg\.com|abs\.twimg\.com|profile_images)/.test(u)) {
-    const sized = u.replace(/_\d{2,4}x\d{2,4}(\.\w+)?(\?|$)/, '_400x400$1$2');
-    if (/_400x400/.test(sized)) return sized;
-  }
-  return u;
-}
-
-function normalizeTweet(rawItem) {
-  // بعضی نسخه‌های خروجی، توییت را یک لایه تودرتو می‌دهند ({tweet:{...}} یا {data:{...}})
-  let item = rawItem;
-  if (item && typeof item === 'object' && !Array.isArray(item)) {
-    for (const k of ['tweet', 'tweet_data', 'data', 'result', 'item']) {
-      const inner = item[k];
-      if (inner && typeof inner === 'object' && !Array.isArray(inner) && Object.keys(inner).length) {
-        const merged = Object.assign({}, inner, { author: (inner.author || inner.user || item.author || item.user) });
-        for (const ek of ['id', 'id_str', 'full_text', 'text', 'url']) if (item[ek] !== undefined && merged[ek] === undefined) merged[ek] = item[ek];
-        item = merged;
-        break;
-      }
-    }
-  }
-  const author = (item && (item.author || item.user || item.user_info)) || {};
-  const rawText = tweetFirst(item, ['full_text', 'fullText', 'text', 'tweet_text', 'note_tweet', 'content', 'body']);
-  let text = typeof rawText === 'object' && rawText !== null ? (rawText.text || '') : String(rawText || '');
-  // لینک‌های کوتاه x/t.co فقط راه رسیدن به خود توییت‌اند → حذف (لینک اصلی پایین پست می‌آید)
-  text = text.replace(/https:\/\/t\.co\/[A-Za-z0-9]+/g, '').replace(/[ \t]+$/gm, '');
-  const handle = tweetFirst([author, item], ['userName', 'screen_name', 'screenName', 'username', 'user_name', 'handle']) || '';
-  const name = tweetFirst([author, item], ['name', 'displayName', 'display_name', 'full_name', 'fullName', 'userName', 'user_name']) || '';
-  const id = tweetFirst(item, ['id', 'id_str', 'rest_id', 'restId', 'tweet_id', 'tweetId', 'conversation_id']) || '';
-  let url = tweetFirst(item, ['url', 'twitterUrl', 'twitter_url', 'link', 'tweetUrl']);
-  if (!url && handle && id) url = 'https://x.com/' + String(handle).replace(/^@/, '') + '/status/' + id;
-  return {
-    id: String(id || url || text.substring(0, 40)),
-    url: String(url || ''),
-    text: text,
-    name: String(name || '').trim(),
-    handle: String(handle || '').replace(/^@/, '').trim(),
-    createdAt: tweetFirst(item, ['created_at', 'createdAt', 'date', 'timestamp', 'published_at']),
-    isRetweet: !!(item.isRetweet || item.is_retweet || item.retweeted || /^\s*RT\s*@/.test(text)),
-    isReply: !!(item.isReply || item.inReplyToId || item.in_reply_to_status_id || item.inReplyToStatusId || item.is_reply || item.inReplyToUserId),
-    lang: tweetFirst(item, ['lang', 'language']),
-    imageUrl: extractTweetImage(item),
-    avatarUrl: upgradeAvatarUrl(tweetFirst([author], ['profilePicture', 'profileImageUrl', 'profile_image_url', 'avatarUrl', 'avatar', 'profileImage']) || '')
-  };
-}
-
-// عکس ضمیمه‌شده به خود توییت (نه آواتار)؛ اگر نبود یعنی پست متنی است
-function extractTweetImage(item) {
-  const tryMedia = (media) => {
-    if (!media) return '';
-    const list = Array.isArray(media) ? media : [media];
-    for (const m of list) {
-      if (!m || typeof m !== 'object') continue;
-      const type = String(m.type || '').toLowerCase();
-      if (type && type !== 'photo' && type !== 'image' && type !== 'animated_gif') continue;
-      const url = tweetFirst(m, ['url', 'media_url_https', 'media_url', 'previewImageUrl', 'preview_image_url', 'src', 'link']);
-      if (url && String(url).startsWith('http')) return String(url);
-    }
-    return '';
-  };
-  return tryMedia(item.media) || tryMedia(item.photos) || tryMedia(item.mediaItems) || tryMedia(item.extendedEntities);
-}
-
-function tweetIsPublishable(t) {
-  if (!t || !t.text) return { ok: false, why: 'بدون متن' };
-  if (t.isRetweet) return { ok: false, why: 'ری‌تویت' };
-  if (t.isReply) return { ok: false, why: 'ریپلای' };
-  if (/[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/.test(t.text)) return { ok: false, why: 'کاراکتر غیرفارسی' };
-  if (t.text.trim().length < TWEET_MIN_LEN) return { ok: false, why: 'خیلی کوتاه' };
-  if (t.text.trim().length > TWEET_MAX_LEN) return { ok: false, why: 'خیلی بلند' };
-  // فقط متن فارسی می‌پذیریم (نمایندگان فارسی‌زبان‌اند)
-  const persian = (t.text.match(/[\u0600-\u06FF]/g) || []).length;
-  if (persian < 20) return { ok: false, why: 'فارسی نیست' };
-  // کوت‌تویت (نظر درباره‌ی حرف یک نفر دیگر) منتشر می‌شود؛ فقط ری‌تویت و ریپلای حذف می‌شوند
-  return { ok: true };
-}
-
-// متن توییت برای کپشن: حداکثر دو بند، شروع با نام نماینده
-function tweetCaptionBody(t) {
-  const paras = String(t.text || '').split(/\n{2,}/).map(p => p.trim().replace(/\n/g, ' ')).filter(Boolean).slice(0, 2);
-  // هر تکه جداگانه escape می‌شود؛ escape کردن رشته‌ی به‌هم‌چسبیده یعنی &lt;b&gt; و دردسر
-  const who = escapeHtml(t.name || t.handle || 'نماینده مجلس');
-  const first = escapeHtml(paras[0] || '');
-  const out = who + (first ? ': ' + first : ':');
-  return paras[1] ? out + '\n\n' + escapeHtml(paras[1]) : out;
-}
-
-// حدس ساده و بدون اینترنت: اولین جمله، کوتاه‌شده
-function tweetFallbackTitle(text) {
-  const first = String(text || '').split(/(?<=[.؟!])\s|\n/)[0].trim();
-  let s = first.replace(/\s+/g, ' ').trim();
-  if (s.length > 62) s = s.slice(0, 62).replace(/\s+\S*$/, '') + '…';
-  return s || 'توییت نماینده';
-}
-
-// یک تیتر کوتاه فارسی از Groq (رایگان)؛ فقط متن برمی‌گرداند
-async function callGroqTitle(text, name) {
-  const url = 'https://api.groq.com/openai/v1/chat/completions';
-  const payload = JSON.stringify({
-    model: 'openai/gpt-oss-20b',
-    messages: [
-      { role: 'system', content: 'تو یک سردبیر خبر فارسی هستی. فقط یک تیتر کوتاه بنویس و هیچ چیز دیگری ننویس. حداکثر ۸ کلمه. بدون ایموجی، بدون نقل‌قول، بدون نقطه در انتها، بدون نام شخص.' },
-      { role: 'user', content: 'نام نویسنده: ' + (name || 'نامشخص') + '\nمتن توییت:\n' + text.substring(0, 900) + '\n\nتیتر:' }
-    ],
-    temperature: 0.2,
-    max_tokens: 60,
-  });
-  const response = await Promise.race([
-    fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (process.env.GROQ_API_KEY || '') },
-      body: payload,
-    }),
-    new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 25000)),
-  ]);
-  const data = await response.json();
-  if (!response.ok || !data || !Array.isArray(data.choices)) throw new Error('Groq ' + response.status);
-  const raw = String((data.choices[0] && data.choices[0].message && data.choices[0].message.content) || '').trim();
-  const title = raw.split('\n')[0].replace(/^["'«\-\s*#]+|["'»\s.]+$/g, '').trim();
-  if (!title || title.length > 120) return null;
-  if (/[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/.test(title)) return null; // فقط فارسی
-  return title;
-}
-
-// تیتر کوتاه بر اساس محتوا؛ اول از Groq، وگرنه از اولین جمله‌ی توییت
-async function tweetTitle(t) {
-  const text = String(t.text || '').trim();
-  if ((process.env.GROQ_API_KEY || '') && text) {
-    try {
-      const title = await callGroqTitle(text, t.name || '');
-      if (title) return title;
-    } catch (e) { /* می‌رویم سراغ حدس ساده */ }
-  }
-  return tweetFallbackTitle(text);
-}
-
-// قالب ثابت کپشن توییت‌ها:
-// 💬 تیتر
-// 🔸 متن توییت (حداکثر دو بند، با نام نماینده)
-// 🇮🇷 این خانه #ازما ست
-// 🔰 @azmaa_net
-// تلگرام برای کپشن عکس ۱۰۲۴ کاراکتر بیشتر نمی‌پذیرد ⇒ فوتر و لینک حفظ می‌شود، بدنه کوتاه می‌شود
-const TELEGRAM_CAPTION_MAX = 1000;
-
-function tweetCaptionTemplate(t, title) {
-  let body = tweetCaptionBody(t);
-  let msg = '💬 <b>' + escapeHtml(title || tweetFallbackTitle(t.text)) + '</b>';
-  msg += '\n\n🔸' + body;
-  msg += '\n\n🇮🇷 این خانه #ازما ست\n🔰 @azmaa_net';
-  if (t.url && t.url.startsWith('http')) {
-    msg += '\n\n🔗 <a href="' + t.url + '">توییت در توییتر</a>';
-  }
-  // برچسب اجباری: این پست AI نیست، پس صریح می‌گوییم (هم گیت بازبینی پاس می‌شود، هم شفاف)
-  msg += '\n\n🤖 مدل: بدون خلاصه‌سازی (متن اصلی توییت)';
-  if (msg.length > TELEGRAM_CAPTION_MAX) {
-    const room = TELEGRAM_CAPTION_MAX - (msg.length - body.length) - 1;
-    body = body.length > room ? body.slice(0, Math.max(0, room - 1)).replace(/\s+\S*$/, '') + '…' : body;
-    msg = '💬 <b>' + escapeHtml(title || tweetFallbackTitle(t.text)) + '</b>';
-    msg += '\n\n🔸' + body;
-    msg += '\n\n🇮🇷 این خانه #ازما ست\n🔰 @azmaa_net';
-    if (t.url && t.url.startsWith('http')) {
-      msg += '\n\n🔗 <a href="' + t.url + '">توییت در توییتر</a>';
-    }
-    msg += '\n\n🤖 مدل: بدون خلاصه‌سازی (متن اصلی توییت)';
-  }
-  return msg;
-}
-
-function formatTweetPost(t, title) {
-  return tweetCaptionTemplate(t, title);
-}
-
-// کپشن زیر کارت تصویری هم از همان قالب استفاده می‌کند
-function formatTweetCardCaption(t, title) {
-  return tweetCaptionTemplate(t, title);
-}
-
-async function fetchTwitterListTweets(listUrl) {
-  const token = process.env.APIFY_TOKEN || '';
-  if (!token) return { error: 'APIFY_TOKEN تنظیم نشده' };
-  const url = APIFY_BASE + '?token=' + encodeURIComponent(token) + '&format=json&clean=true&skipHidden=true';
-  // ورودی اکتور: startUrls آرایه‌ی رشته + maxItems
-  const listIdMatch = listUrl.match(/lists\/(\d+)/);
-  const input = { startUrls: [listUrl], maxItems: TWEET_FETCH_MAX_ITEMS };
-  if (listIdMatch) input.listIds = [listIdMatch[1]];
-  const body = JSON.stringify(input);
-  const res = await httpPost(url, body, { 'Content-Type': 'application/json' });
-  const parsed = JSON.parse(res);
-  // خطای سرویس (توکن غلط، اعتبار تمام‌شده، لیست ناموجود) نباید بی‌صدا «۰ توییت» به نظر برسد
-  if (parsed && parsed.error) {
-    return { error: 'Apify: ' + (parsed.error.message || parsed.error.type || JSON.stringify(parsed.error)).substring(0, 160) };
-  }
-  const rows = Array.isArray(parsed) ? parsed : (parsed && parsed.items) || [];
-  if (!Array.isArray(rows)) return { error: 'پاسخ ناشناخته از Apify: ' + String(res).substring(0, 120) };
-  // اگر سرویس به‌جای داده‌ی واقعی، آیتم نمایشی برگرداند نباید بی‌خودی هزینه حساب کنیم
-  const isDemo = rows.length > 0 && rows.every(r => r && r.demo === true);
-  const tweets = rows.map(normalizeTweet);
-  const rawSample = rows[0] ? { keys: Object.keys(rows[0]), first: JSON.stringify(rows[0]).substring(0, 600) } : null;
-  if (isDemo) {
-    return { tweets: [], demo: true, rawSample: rawSample, error: 'سرویس فقط داده‌ی نمایشی (demo) برگرداند — اکتور داده‌ی واقعی نداد' };
-  }
-  return { tweets: tweets, rawSample: rawSample };
-}
-
-// ==========================================
-// هشدار و گزارش بررسی لیست توییتر (روی خود کانال)
-// سرویس‌های scraping گاهی بی‌سروصدا خالی برمی‌گردند؛ بدون این پیام‌ها کسی
-// نمی‌فهمد چرا چند روز توییتی منتشر نشده. ارسال پیام تلگرام رایگان است.
-// ==========================================
-const TWEET_ALERT_REPEAT_MS = 6 * 3600000;  // حداقل فاصله‌ی دو هشدار پشت‌سرهم
-
-// آیا وقتش رسیده که هشدار خرابی دوباره فرستاده شود؟ (خلاصه‌ی خالی = روبه‌راه شدن)
-function tweetAlertDue(state, now) {
-  if (!state.TWEET_ALERT_ACTIVE) return true;
-  return (now - (state.TWEET_ALERT_AT || 0)) >= TWEET_ALERT_REPEAT_MS;
-}
-
-function tweetAlertMessage(diag) {
-  let msg = '⚠️ <b>بررسی لیست توییتر: سرویس داده نداد</b>\n\n';
-  if (diag && diag.error) msg += 'خطا: ' + escapeHtml(String(diag.error).slice(0, 200)) + '\n';
-  if (diag && diag.allBlank) msg += 'سرویس آیتم خالی برگرداند (ساختار خروجی عوض شده).\n';
-  if (diag && !diag.error && !diag.allBlank) msg += 'هیچ توییتی در لیست برگردانده نشد.\n';
-  msg += '\n⏰ تا رفع مشکل، هر ' + tweetCard.faDigits(TWEET_FETCH_EVERY_HOURS) + ' ساعت دوباره امتحان می‌شود.';
-  return msg;
-}
-
-function tweetRecoveryMessage() {
-  return '✅ <b>لیست توییتر دوباره وصل شد</b>\n\nارسال توییت‌ها از این پس طبق روال قبلی ادامه دارد.';
-}
-
-// گزارش روزانه‌ی وضعیت لیست (روزی یک پیام، نه هر ساعت)
-function tweetStatusMessage(state, healthy, diag) {
-  const today = new Date(nowMs()).toISOString().slice(0, 10);
-  let msg = healthy ? '🔎 <b>گزارش بررسی لیست توییتر</b>' : '🔎 <b>گزارش بررسی لیست توییتر (هشدار)</b>';
-  msg += '\n\n' + (healthy ? '✅ سرویس: سالم' : '❌ سرویس: خراب — داده‌ای برنمی‌گرداند');
-  msg += '\n📅 تاریخ: ' + tweetCard.faDate(today + 'T00:00:00.000Z');
-  msg += '\n🐦 توییت‌های امروز: ' + tweetCard.faDigits(state.TWEET_COUNT_TODAY || 0);
-  msg += '\n⏰ دفعه‌ی قبل بررسی: ' + (state.APIFY_LAST_FETCH ? tweetCard.faDate(new Date(state.APIFY_LAST_FETCH).toISOString()) + ' ساعت ' + tweetCard.faDigits(String(new Date(state.APIFY_LAST_FETCH).getUTCHours()).padStart(2, '0') + ':' + String(new Date(state.APIFY_LAST_FETCH).getUTCMinutes()).padStart(2, '0')) : '—');
-  msg += '\n💵 هزینه‌ی این ماه: $' + ((state.APIFY_ITEMS || 0) / 1000 * APIFY_PRICE_PER_1K).toFixed(3);
-  if (diag && diag.rejects && Object.keys(diag.rejects).length) {
-    msg += '\n🚫 توییت‌های ردشده: ' + tweetCard.faDigits(Object.keys(diag.rejects).join('، '));
-  }
-  return msg;
-}
-
-// ارسال پیام وضعیت؛ خطای ارسال نباید خط لوله‌ی خبر را بشکند
-async function sendTweetNotice(text, botToken, chatId) {
-  try {
-    const res = await sendToTelegram(text, null, botToken, chatId);
-    console.log((res && res.ok ? '  📣 ' : '  ⚠️ ارسال پیام وضعیت ناموفق: ') + (res && res.ok ? 'پیام وضعیت ارسال شد' : ((res && res.description) || '')));
-    return !!(res && res.ok);
-  } catch (e) {
-    console.log('  ⚠️ ارسال پیام وضعیت ناموفق: ' + e.message);
-    return false;
-  }
-}
-
-// هشدار + گزارش روزانه؛ هر دو به کانال می‌روند
-async function tweetHealthNotice(state, botToken, chatId, healthy, diag) {
-  const now = nowMs();
-  const today = new Date(now).toISOString().slice(0, 10);
-  if (!healthy) {
-    if (tweetAlertDue(state, now)) {
-      state.TWEET_ALERT_ACTIVE = true;
-      state.TWEET_ALERT_AT = now;
-      if (await sendTweetNotice(tweetAlertMessage(diag), botToken, chatId)) saveState(state);
-    }
-  } else if (state.TWEET_ALERT_ACTIVE) {
-    state.TWEET_ALERT_ACTIVE = false;
-    state.TWEET_ALERT_AT = 0;
-    await sendTweetNotice(tweetRecoveryMessage(), botToken, chatId);
-    saveState(state);
-  }
-  if (state.TWEET_STATUS_DAY !== today) {
-    state.TWEET_STATUS_DAY = today;
-    await sendTweetNotice(tweetStatusMessage(state, healthy, diag), botToken, chatId);
-    saveState(state);
-  }
-}
-
-// انتشار توییت‌های لیست (مستقل از خط لوله‌ی خبر، بدون AI)
-// لیست عمومی نمایندگان مجلس در توییتر (می‌توان با TWITTER_LIST_URL تغییرش داد)
-const DEFAULT_TWITTER_LIST_URL = 'https://x.com/i/lists/1967107576799039911';
-
-async function publishTwitterListTweets(state, botToken, chatId) {
-  const listUrl = (process.env.TWITTER_LIST_URL || DEFAULT_TWITTER_LIST_URL).trim();
-  if (!listUrl) { console.log('🐦 لیست توییتر: تنظیم نشده (TWITTER_LIST_URL) — رد شد'); return 0; }
-  if (!(process.env.APIFY_TOKEN || '').trim()) { console.log('🐦 لیست توییتر: APIFY_TOKEN تنظیم نشده — رد شد'); return 0; }
-
-  if (!Array.isArray(state.TWEET_IDS)) state.TWEET_IDS = [];
-  const today = new Date().toISOString().slice(0, 10);
-  if (state.TWEET_LAST_DAY !== today) { state.TWEET_LAST_DAY = today; state.TWEET_COUNT_TODAY = 0; }
-  if ((state.TWEET_COUNT_TODAY || 0) >= TWEET_MAX_PER_DAY) {
-    console.log('🐦 سقف روزانه توییت رسید (' + TWEET_MAX_PER_DAY + ') — رد شد');
-    return 0;
-  }
-
-  // === محافظ هزینه: این‌ها تضمین می‌کنند اعتبار رایگان بیرون نرود ===
-  const month = today.slice(0, 7);
-  if (state.APIFY_MONTH !== month) { state.APIFY_MONTH = month; state.APIFY_ITEMS = 0; }
-  const spentUsd = (state.APIFY_ITEMS || 0) / 1000 * APIFY_PRICE_PER_1K;
-  if (spentUsd >= TWEET_MONTHLY_BUDGET_USD) {
-    console.log('🐦 سقف هزینه‌ی ماهانه رسید ($' + spentUsd.toFixed(2) + ' از $' + TWEET_MONTHLY_BUDGET_USD + ') — این ماه دیگر لیست خوانده نمی‌شود');
-    return 0;
-  }
-  const lastFetch = state.APIFY_LAST_FETCH || 0;
-  if (lastFetch && (nowMs() - lastFetch) < TWEET_FETCH_INTERVAL_MS) {
-    const hoursSince = (nowMs() - lastFetch) / 3600000;
-    console.log('🐦 لیست توییتر: ' + hoursSince.toFixed(1) + ' ساعت از آخرین خواندن گذشته (فاصله: ' + TWEET_FETCH_EVERY_HOURS + ' ساعت) — رد شد');
-    return 0;
-  }
-  console.log('🐦 خواندن لیست توییتر: ' + listUrl.substring(0, 70));
-  let result;
-  try {
-    result = await fetchTwitterListTweets(listUrl);
-  } catch (e) {
-    console.log('  ⚠️ خطا در خواندن لیست توییتر: ' + e.message);
-    await tweetHealthNotice(state, botToken, chatId, false, { error: e.message });
-    saveState(state);
-    return 0;
-  }
-  if (result.error) {
-    console.log('  ⚠️ ' + result.error);
-    state.TWEET_LAST_FETCH_DIAG = {
-      at: new Date(nowMs()).toISOString(),
-      fetched: 0, fresh: 0, demo: !!result.demo,
-      rawSample: result.rawSample || null, rejects: {}, error: result.error
-    };
-    // تا وقتی مشکل حل نشده، هر ۴ ساعت پول حروم نکن
-    state.APIFY_LAST_FETCH = nowMs();
-    await tweetHealthNotice(state, botToken, chatId, false, state.TWEET_LAST_FETCH_DIAG);
-    saveState(state);
-    return 0;
-  }
-
-  // صورت‌حساب هزینه‌ی همین خواندن (فقط وقتی سرویس واقعاً داده برگردانده)
-  const fetched = result.tweets.length;
-  state.APIFY_ITEMS = (state.APIFY_ITEMS || 0) + fetched;
-  state.APIFY_LAST_FETCH = nowMs();
-  const newSpent = state.APIFY_ITEMS / 1000 * APIFY_PRICE_PER_1K;
-  console.log('  💵 هزینه‌ی ماهانه: $' + newSpent.toFixed(3) + ' از سقف $' + TWEET_MONTHLY_BUDGET_USD);
-
-  const seen = {};
-  for (const id of state.TWEET_IDS) seen[id] = true;
-  const fresh = [];
-  const rejectReasons = {};
-  const sampleTitles = [];
-  for (const t of result.tweets) {
-    sampleTitles.push({ id: t.id, handle: t.handle, createdAt: t.createdAt || null, len: (t.text || '').length });
-    const verdict = tweetIsPublishable(t);
-    if (!verdict.ok) { rejectReasons[verdict.why] = (rejectReasons[verdict.why] || 0) + 1; continue; }
-    if (seen[t.id]) { rejectReasons['قبلاً منتشر شده'] = (rejectReasons['قبلاً منتشر شده'] || 0) + 1; continue; }
-    seen[t.id] = true;
-    fresh.push(t);
-  }
-  console.log('  🐦 ' + result.tweets.length + ' توییت خوانده شد، ' + fresh.length + ' تازه و قابل انتشار');
-  if (Object.keys(rejectReasons).length) console.log('  🔎 دلیل رد: ' + JSON.stringify(rejectReasons));
-
-  // تشخیص عیب: چرا چیزی منتشر نشد؟ (لاگ Actions در دسترس نیست، پس در state.json می‌نویسیم)
-  state.TWEET_LAST_FETCH_DIAG = {
-    at: new Date(nowMs()).toISOString(),
-    fetched: result.tweets.length,
-    fresh: fresh.length,
-    rejects: rejectReasons,
-    newest: sampleTitles.slice(0, 5),
-    rawSample: result.rawSample || null,
-    allBlank: result.tweets.length > 0 && result.tweets.every(t => !t.text),
-    maxItemsRequested: TWEET_FETCH_MAX_ITEMS,
-    useCard: TWEET_USE_CARD
-  };
-  if (state.TWEET_LAST_FETCH_DIAG.allBlank) console.log('  🚨 همه‌ی آیتم‌ها بی‌متن بودند — ساختار خروجی سرویس عوض شده');
-  // سرویس داده داد ولی هیچ‌کدام قابل انتشار نبود: یعنی سرویس سالم است
-  await tweetHealthNotice(state, botToken, chatId, true, state.TWEET_LAST_FETCH_DIAG);
-  if (fresh.length === 0) { saveState(state); return 0; }
-
-  let published = 0;
-  for (const t of fresh.slice(0, TWEET_MAX_PER_RUN)) {
-    // اول کارت تصویری؛ اگر مرورگر نبود یا رندر/ارسال شکست خورد، متن ساده می‌رود
-    let sent = false;
-    let viaCard = false;
-    if (TWEET_USE_CARD) {
-      const png = path.join(os.tmpdir(), 'tweet_card_' + Date.now() + '_' + published + '.png');
-      try {
-        tweetCard.renderTweetCardPng({ name: t.name, handle: t.handle, createdAt: t.createdAt, text: t.text, avatarUrl: t.avatarUrl }, png);
-        const caption = formatTweetCardCaption(t, await tweetTitle(t));
-        const res = await sendPhotoFileToTelegram(png, caption, botToken, chatId);
-        if (res.ok) { sent = true; viaCard = true; }
-        else console.log('  ⚠️ ارسال کارت ناموفق، متن ساده می‌رود:', res.description || JSON.stringify(res));
-      } catch (e) {
-        console.log('  ⚠️ ساخت/ارسال کارت ناموفق، متن ساده می‌رود: ' + e.message);
-      } finally {
-        try { fs.unlinkSync(png); } catch (e2) { /* بی‌اهمیت */ }
-      }
-    }
-    if (!sent) {
-      try {
-        const res = await sendToTelegram(formatTweetPost(t, await tweetTitle(t)), t.imageUrl || null, botToken, chatId);
-        if (res.ok) sent = true;
-        else console.log('  ❌ خطای تلگرام:', res.description || JSON.stringify(res));
-      } catch (e) {
-        console.log('  ❌ خطا در ارسال توییت:', e.message);
-      }
-    }
-    if (sent) {
-      state.TWEET_IDS.push(t.id);
-      state.TWEET_COUNT_TODAY = (state.TWEET_COUNT_TODAY || 0) + 1;
-      published++;
-      console.log('  ✅ توییت ' + (t.handle || '?') + ' منتشر شد' + (viaCard ? ' (کارت تصویری)' : (t.imageUrl ? ' (با عکس)' : '')));
-    }
-  }
-  if (state.TWEET_IDS.length > 500) state.TWEET_IDS = state.TWEET_IDS.slice(-500);
-  saveState(state);
-  return published;
 }
 
 // ==========================================
@@ -1949,13 +1490,16 @@ async function callGroq(prompt) {
 // OpenRouter API
 // ==========================================
 const AI_MODELS = [
-  // اولویت اول: Qwen3.8 (کیفیت بالا، فارسی خوب)
-  'qwen/qwen3.8-27b:free',
-  // اولویت دوم: Nemotron Ultra (اگر Qwen خطا داد)
+  // Nemotron Ultra (کیفیت بالا، فارسی خوب)
   'nvidia/nemotron-3-ultra-550b-a55b:free',
-  // اولویت سوم: Ling 3.0 Flash (جایگزین GLM — نسخه‌ی :free آن حذف شده)
-  'inclusionai/ling-3.0-flash-sante:free',
+  // GLM 5.3
+  'z-ai/glm-5.3:free',
+  // Gemma 4 31B
+  'google/gemma-4-31b-it:free',
 ];
+
+// مدل‌های رایگان Gemini به ترتیب اولویت (سهمیه‌ی هر مدل جداست)
+const GEMINI_MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash-lite'];
 
 
 // ==========================================
@@ -1964,21 +1508,22 @@ const AI_MODELS = [
 async function callGemini(prompt, apiKey) {
   if (!apiKey) return null;
   
-  const url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + apiKey;
   const systemMsg = "You are a senior Persian-language news editor. You write concise Telegram news items. CRITICAL RULES: 1) ONLY output raw JSON. ZERO text before or after. 2) NEVER write analysis, thinking, or reasoning. 3) Copy names EXACTLY from source. 4) Use مجلس not مجلس شورای اسلامی. 5) Start titles with ✴, body paragraphs with 🔸. 6) Body should be 1-2 short paragraphs. 7) Titles MUST be event-focused, NOT quote-style. NEVER start title with a person name followed by colon. 8) Avoid sensational comparisons in titles. Just output { \"news\": [...] }";
-  
-  const payload = JSON.stringify({
-    contents: [
-      { role: "user", parts: [{ text: systemMsg + "\n\n" + prompt }] }
-    ],
-    generationConfig: {
-      temperature: 0.1,
-      maxOutputTokens: 16000,
-      responseMimeType: "application/json"
-    }
-  });
 
-  for (let attempt = 1; attempt <= 3; attempt++) {
+  // هر مدل را یک بار امتحان کن؛ اگر سهمیه تمام بود، مدل بعدی
+  for (const model of GEMINI_MODELS) {
+    const url = "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent?key=" + apiKey;
+    const payload = JSON.stringify({
+      contents: [
+        { role: "user", parts: [{ text: systemMsg + "\n\n" + prompt }] }
+      ],
+      generationConfig: {
+        temperature: 0.1,
+        maxOutputTokens: 16000,
+        responseMimeType: "application/json"
+      }
+    });
+    console.log("  🤖 تلاش با Gemini: " + model);
     try {
       const response = await Promise.race([
         httpPost(url, payload, { "Content-Type": "application/json" }),
@@ -1986,19 +1531,18 @@ async function callGemini(prompt, apiKey) {
       ]);
       const data = JSON.parse(response);
       if (data.error) {
-        console.log("  ⚠️ خطا از Gemini: " + (data.error.message || JSON.stringify(data.error)));
-        return null;
+        console.log("  ⚠️ خطا از Gemini (" + model + "): " + String(data.error.message || JSON.stringify(data.error)).substring(0, 120));
+        continue;
       }
       const content = data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts && data.candidates[0].content.parts[0] && data.candidates[0].content.parts[0].text;
       if (!content || content.trim().length === 0) {
-        console.log("  ⚠️ پاسخ خالی از Gemini");
-        return null;
+        console.log("  ⚠️ پاسخ خالی از Gemini (" + model + ")");
+        continue;
       }
-      console.log("  ✅ مدل Gemini پاسخ داد");
+      console.log("  ✅ مدل Gemini پاسخ داد: " + model);
       return content;
     } catch (e) {
-      console.log("  ⚠️ خطا Gemini: " + e.message);
-      if (attempt < 3) await new Promise(r => setTimeout(r, 5000));
+      console.log("  ⚠️ خطا Gemini (" + model + "): " + e.message);
     }
   }
   return null;
@@ -2013,7 +1557,7 @@ async function callGeminiProxy(prompt, proxyUrl) {
   console.log("  🔗 فراخوانی Gemini Proxy...");
   const payload = JSON.stringify({
     prompt: prompt,
-    model: "gemini-2.5-flash"
+    model: "gemini-3.8-flash"
   });
 
   for (let attempt = 1; attempt <= 3; attempt++) {
@@ -2045,11 +1589,9 @@ async function callFallbackModels(prompt) {
   // مدل‌های رایگان OpenRouter
   // توجه: سهمیه ۵۰ درخواست در روز بین همه مدل‌ها مشترکه
   const fallbackModels = [
-    'qwen/qwen3.8-27b:free',
+    'nvidia/nemotron-3.5-lightning:free',
     'nvidia/nemotron-3-ultra-550b-a55b:free',
-    // z-ai/glm-5.2:free حذف شده (نسخه‌ی پولی جایگزین شد)؛ این دو را آوردیم
-    'inclusionai/ling-3.0-flash-sante:free',
-    'apodex/apodex-1.1-mini:free',
+    'z-ai/glm-5.3:free',
     'google/gemma-4-31b-it:free',
   ];
   const url = 'https://openrouter.ai/api/v1/chat/completions';
@@ -2554,9 +2096,13 @@ async function main() {
     if (!OPENROUTER_API_KEY) { console.log("❌ OPENROUTER_API_KEY تنظیم نشده."); return; }
     if (!BOT_TOKEN || !DESTINATION_CHAT_ID) { console.log("❌ BOT_TOKEN یا DESTINATION_CHAT_ID تنظیم نشده."); return; }
 
-    console.log("📡 خواندن اخبار از کانال و RSS...");
+    // حالت منبع: "rss" = فقط RSS و صفحه‌های مجلس (حالت جدید)
+    // "channel" = حالت قبلی: کانال تلگرام + RSS (برای برگشت کافی است SOURCE_MODE=channel شود)
+    const SOURCE_MODE = String(config.SOURCE_MODE || "rss").toLowerCase();
+    const useChannel = SOURCE_MODE !== "rss";
+    console.log(useChannel ? "📡 خواندن اخبار از کانال و RSS..." : "📡 خواندن اخبار از RSS و صفحه‌های مجلس (بدون کانال)...");
     const [messages, rssNews] = await Promise.all([
-      fetchTelegramMessages(SOURCE_CHANNEL_ID),
+      useChannel ? fetchTelegramMessages(SOURCE_CHANNEL_ID) : Promise.resolve([]),
       fetchRSSNews()
     ]);
     console.log("✅ " + messages.length + " پیام تلگرام + " + rssNews.length + " خبر RSS.");
@@ -2565,31 +2111,32 @@ async function main() {
     const lastProcessed = state.LAST_PROCESSED_SNIPPET || "";
     let recentTitles = state.RECENT_TITLES || [];
 
-    // منبع توییتر (لیست نمایندگان) — مستقل از خبرها، قبل از هر return زودهنگام
-    await publishTwitterListTweets(state, BOT_TOKEN, DESTINATION_CHAT_ID);
-
     let newMessages = [];
-    let foundLast = false;
+    if (useChannel) {
+      let foundLast = false;
 
-    if (lastProcessed) {
-      for (let i = 0; i < messages.length; i++) {
-        const cleanMsg = messages[i].text.trim();
-        if (foundLast) {
-          newMessages.push(messages[i]);
-        } else if (cleanMsg.indexOf(lastProcessed) !== -1 || lastProcessed.indexOf(cleanMsg.substring(0, 30)) !== -1) {
-          foundLast = true;
+      if (lastProcessed) {
+        for (let i = 0; i < messages.length; i++) {
+          const cleanMsg = messages[i].text.trim();
+          if (foundLast) {
+            newMessages.push(messages[i]);
+          } else if (cleanMsg.indexOf(lastProcessed) !== -1 || lastProcessed.indexOf(cleanMsg.substring(0, 30)) !== -1) {
+            foundLast = true;
+          }
         }
       }
-    }
 
-    if (!foundLast || newMessages.length === 0) {
-      newMessages = messages.slice(-3);
-    } else if (newMessages.length > 2) {
-      newMessages = newMessages.slice(0, 5);
-    }
+      if (!foundLast || newMessages.length === 0) {
+        newMessages = messages.slice(-3);
+      } else if (newMessages.length > 2) {
+        newMessages = newMessages.slice(0, 5);
+      }
 
-    if (newMessages.length === 0) { console.log("📭 پیام جدیدی نیست."); return; }
-    console.log("📝 " + newMessages.length + " خبر جدید.");
+      if (newMessages.length === 0) { console.log("📭 پیام جدیدی نیست."); return; }
+      console.log("📝 " + newMessages.length + " خبر جدید.");
+    } else {
+      console.log("📝 حالت بدون کانال: فقط خبرهای RSS.");
+    }
 
     // خواندن متن کامل
     console.log("📖 خواندن متن کامل خبرها...");
@@ -2623,43 +2170,38 @@ async function main() {
       recentMessages += content.length > 2000 ? content.substring(0, 2000) + "..." : content;
     }
 
-    // اخبار RSS (با خواندن متن کامل از وب‌سایت)
-    // اولویت با ICANA (خبرگزاری رسمی مجلس) است
-    const sortedRss = rssNews.sort((a, b) => {
-      if (a.source === 'ICANA' && b.source !== 'ICANA') return -1;
-      if (a.source !== 'ICANA' && b.source === 'ICANA') return 1;
-      return 0;
-    });
+    // اخبار RSS (تیتر + خلاصه؛ بدون خواندن متن کامل، برای کم شدن توکن)
+    // اولویت: ICANA، بعد صفحه‌های اختصاصی مجلس (مهر/خبرآنلاین)، بعد بقیه فیدها
+    const rssRank = (r) => (r.source === 'ICANA' ? 0 : (r.dedicated ? 1 : 2));
+    const sortedRss = rssNews.slice().sort((a, b) => rssRank(a) - rssRank(b));
+    const publishedLinks = new Set((state.PUBLISHED_NEWS || []).map(p => String(p.source_link || '').split('?')[0].replace(/\/$/, '')).filter(Boolean));
     let rssIndex = 0;
     const rssOriginalMap = {}; // لینک → متن اصلی برای تأیید صفر توکنی
-    const MAX_RSS = 2; // حداکثر ۶ خبر RSS (۲ تا ICANA + ۴ تا بقیه)
+    const MAX_RSS = 5; // حداکثر ۵ خبر؛ از هر منبع فقط ۱ خبر برای تنوع
+    const perSourceCount = {};
     for (const rss of sortedRss) {
-      if (rss.description && rss.description.length > 50 && rssIndex < MAX_RSS) {
-        // اگر لینک دارد، متن کامل را از وب‌سایت بخوان
-        let fullText = rss.description;
-        if (rss.link && rss.link.startsWith('http')) {
-          console.log("  🔗 RSS " + rss.source + ": " + rss.link.substring(0, 60) + "...");
-          try {
-            const fetched = await fetchArticleText(rss.link);
-            if (fetched && fetched.length > rss.description.length) {
-              fullText = fetched;
-              console.log("  ✅ متن کامل RSS (" + fetched.length + " کاراکتر)");
-            } else {
-              console.log("  ⚠️ متن کامل RSS پیدا نشد، از description استفاده شد");
-            }
-          } catch (e) {
-            console.log("  ⚠️ خطا در خواندن RSS:", e.message);
-          }
-        }
+      if (rssIndex >= MAX_RSS) break;
+      const srcKey = rss.source || '';
+      if ((perSourceCount[srcKey] || 0) >= 1) continue;
+      const cleanLink = String(rss.link || '').split('?')[0].replace(/\/$/, '');
+      if (cleanLink && publishedLinks.has(cleanLink)) continue;
+      if (rss.description && rss.description.length > 50) {
+        // متن ورودی به مدل: تیتر + خلاصه (حداکثر ۸۰۰ کاراکتر) تا توکن کم شود
+        let fullText = rss.title && !rss.description.includes(rss.title)
+          ? rss.title + '\n' + rss.description
+          : rss.description;
+        if (fullText.length > 800) fullText = fullText.substring(0, 800) + '...';
+        perSourceCount[srcKey] = (perSourceCount[srcKey] || 0) + 1;
         rssOriginalMap[rss.link] = fullText;
         recentMessages += "\n\n===== NEWS RSS " + (rssIndex + 1) + " =====\n";
         recentMessages += "[لینک منبع: " + rss.link + "]\n";
         recentMessages += "[منبع: " + rss.source + "]\n";
-        recentMessages += fullText.length > 2000 ? fullText.substring(0, 2000) + "..." : fullText;
+        recentMessages += fullText;
         rssIndex++;
       }
     }
     console.log("📰 " + rssIndex + " خبر RSS اضافه شد.");
+    if (rssIndex === 0 && newMessages.length === 0) { console.log("📭 خبر جدیدی نیست."); return; }
 
     // اخبار منتشر شده
     let publishedNews = cleanOldPublished(state.PUBLISHED_NEWS || []);
@@ -2680,13 +2222,27 @@ async function main() {
     console.log("🤖 ارسال به هوش مصنوعی...");
     const startTime = Date.now();
     
-    // همیشه Nemotron رو اول امتحان کن
-    // اگه rate limit باشه، فوری برمی‌گرده و MiniMax امتحان میشه
-    // اگه overloaded باشه، چند ثانیه صبر می‌کنه
+    // ترتیب مدل‌ها: Gemini (رایگان) → OpenRouter/Nemotron → Groq → NaraRouter → جایگزین‌ها
     let aiText = null;
     let usedModel = '';
-    
-    console.log("  🥇 تلاش با Nemotron...");
+
+    // ۱) Gemini (مدل‌های رایگان با کیفیت)
+    if (config.GEMINI_PROXY_URL) {
+      console.log("  🥇 تلاش با Gemini Proxy...");
+      aiText = await callGeminiProxy(prompt, config.GEMINI_PROXY_URL);
+      if (aiText) {
+        usedModel = 'Gemini (Proxy)';
+      }
+    }
+    if (!aiText) {
+      console.log("  🥇 تلاش با Gemini مستقیم...");
+      aiText = await callGemini(prompt, config.GEMINI_API_KEY || "");
+      if (aiText) {
+        usedModel = 'Gemini (Direct)';
+      }
+    }
+
+    console.log("  🥈 تلاش با OpenRouter...");
     // اگر امروز سهمیه‌ی رایگان تمام شده، مستقیم می‌رویم سراغ ارائه‌دهنده‌های بعدی
     const quotaDay = new Date().toISOString().slice(0, 10);
     const skipOpenRouter = state.OPENROUTER_QUOTA_DAY === quotaDay;
@@ -2694,10 +2250,10 @@ async function main() {
     console.log("  🔑 OPENROUTER_API_KEY: " + (OPENROUTER_API_KEY ? 'تنظیم شده (' + OPENROUTER_API_KEY.substring(0, 8) + '...)' : '❌ تنظیم نشده'));
     console.log("  🔑 NARA_ROUTER_API_KEY: " + ((process.env.NARA_ROUTER_API_KEY || '') ? 'تنظیم شده' : '❌ تنظیم نشده'));
     console.log("  🔑 GROQ_API_KEY: " + ((process.env.GROQ_API_KEY || '') ? 'تنظیم شده' : '❌ تنظیم نشده'));
-    const result = skipOpenRouter ? { status: 'quota_exhausted' } : await callOpenRouter(prompt, OPENROUTER_API_KEY);
+    const result = aiText ? { status: 'skipped' } : (skipOpenRouter ? { status: 'quota_exhausted' } : await callOpenRouter(prompt, OPENROUTER_API_KEY));
     if (result.status === 'success') {
       aiText = result.content;
-      usedModel = result.model || 'Nemotron';
+      usedModel = result.model || 'OpenRouter';
     } else if (result.status === 'quota_exhausted') {
       // سهمیه‌ی روزانه‌ی مدل‌های رایگان تمام شده ⇒ تا پایان امروز (UTC) اصلاً سراغ
       // OpenRouter نمی‌رویم؛ همه‌ی این مدل‌ها یک سهمیه دارند و امتحان دوباره
@@ -2735,31 +2291,11 @@ async function main() {
     }
     // اگه NaraRouter هم کار نکرد و OpenRouter rate limit نبود، مدل‌های جایگزین رو امتحان کن
     // اگه OpenRouter rate limit بود، دیگه سراغش نرو (همگی سهمیه مشترک دارن)
-    if (!aiText && result.status !== 'rate_limited' && result.status !== 'quota_exhausted') {
+    if (!aiText && result.status !== 'rate_limited' && result.status !== 'quota_exhausted' && result.status !== 'skipped') {
       console.log('  🟢 تلاش با مدل‌های جایگزین رایگان...');
       aiText = await callFallbackModels(prompt);
       if (aiText) {
         usedModel = 'Fallback';
-      }
-    }
-
-    // اگه MiniMax هم کار نکرد، از Gemini استفاده کن
-    if (!aiText) {
-      // اول تلاش با Proxy (Apps Script)
-      if (config.GEMINI_PROXY_URL) {
-        console.log("  🥈 تلاش با Gemini Proxy...");
-        aiText = await callGeminiProxy(prompt, config.GEMINI_PROXY_URL);
-        if (aiText) {
-          usedModel = 'Gemini (Proxy)';
-        }
-      }
-      // اگه Proxy کار نکرد، مستقیم امتحان کن
-      if (!aiText) {
-        console.log("  🥉 تلاش با Gemini مستقیم...");
-        aiText = await callGemini(prompt, config.GEMINI_API_KEY || "");
-        if (aiText) {
-          usedModel = 'Gemini (Direct)';
-        }
       }
     }
     console.log("⏱️ پاسخ در " + ((Date.now() - startTime) / 1000).toFixed(1) + " ثانیه.");
@@ -2935,8 +2471,8 @@ async function main() {
       console.log("📭 همه تکراری بودند.");
       state.PUBLISHED_NEWS = publishedNews;
       state.RECENT_TITLES = recentTitles;
-      const lastMsg = newMessages[newMessages.length - 1];
-      state.LAST_PROCESSED_SNIPPET = lastMsg.text.trim().substring(0, 50);
+      const lastMsg = newMessages[newMessages.length - 1] || null;
+      state.LAST_PROCESSED_SNIPPET = lastMsg ? lastMsg.text.trim().substring(0, 50) : state.LAST_PROCESSED_SNIPPET;
       saveState(state);
       return;
     }
@@ -3054,10 +2590,10 @@ async function main() {
     if (recentTitles.length > 15) recentTitles = recentTitles.slice(-15);
     if (publishedNews.length > 100) publishedNews = publishedNews.slice(-100);
 
-    const lastMsg = newMessages[newMessages.length - 1];
+    const lastMsg = newMessages[newMessages.length - 1] || null;
     state.RECENT_TITLES = recentTitles;
     state.PUBLISHED_NEWS = publishedNews;
-    state.LAST_PROCESSED_SNIPPET = lastMsg.text.trim().substring(0, 50);
+    state.LAST_PROCESSED_SNIPPET = lastMsg ? lastMsg.text.trim().substring(0, 50) : state.LAST_PROCESSED_SNIPPET;
     saveState(state);
 
     // ذخیره گزارش کیفیت

@@ -40,13 +40,14 @@ jobs:
         run: timeout 420 node index.js || true
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           NARA_ROUTER_API_KEY: ${{ secrets.NARA_ROUTER_API_KEY }}
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
           DESTINATION_CHAT_ID: '@selectednewsmajlis'
+          # rss = فقط RSS و صفحه‌های مجلس (حالت جدید) | channel = برگشت به کانال تلگرام + RSS
+          SOURCE_MODE: rss
           SOURCE_CHANNEL_ID: news_parliament
-          APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
-          TWITTER_LIST_URL: https://x.com/i/lists/1967107576799039911
 
       - name: ذخیره وضعیت در مخزن
         if: success()
