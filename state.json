@@ -2384,40 +2384,14 @@
     "پایان جنگ با ایران اولویت اصلی است",
     "آزمایشی شخصی‌سازی بلیت مترو در دو ایستگاه"
   ],
-  "PUBLISHED_NEWS": [
-    {
-      "title": "✴️ تسریع ابلاغ طرح تفصیلی سلماس",
-      "source_link": "https://icana.ir/news/429387/%D8%B1%D8%B6%D8%A7%D8%B2%D8%A7%D8%AF%D9%87-%D8%AE%D9%88%D8%A7%D8%B3%D8%AA%D8%A7%D8%B1-%D8%AA%D8%B3%D8%B1%DB%8C%D8%B9-%D8%AF%D8%B1-%D8%A7%D8%A8%D9%84%D8%A7%D8%BA-%D8%B7%D8%B1%D8%AD-%D8%AA%D9%81%D8%B5%DB%8C%D9%84%DB%8C-%D8%B4%D9%87%D8%B1-%D8%B3%D9%84%D9%85%D8%A7%D8%B3-%D8%B4%D8%AF",
-      "timestamp": 1797810498879
-    },
-    {
-      "title": "✴️ حذف سقف ۱۴ سکه برای مهریه",
-      "source_link": "https://www.mehrnews.com/news/7049095/%D8%B3%D9%82%D9%81-%DB%B1%DB%B4-%D8%B3%DA%A9%D9%87-%D8%A8%D8%B1%D8%A7%DB%8C-%D9%85%D9%87%D8%B1%DB%8C%D9%87-%D8%AD%D8%B0%D9%81-%D8%B4%D8%AF",
-      "timestamp": 1797810499043
-    },
-    {
-      "title": "✴️ شورای نگهبان به بخش اتباع بیگانه اعتراض کرد",
-      "source_link": "https://www.khabaronline.ir/news/2317220/%D8%AF%D8%A8%DB%8C%D8%B1-%DA%A9%D9%85%DB%8C%D8%B3%DB%8C%D9%88%D9%86-%D8%A7%D9%85%D9%86%DB%8C%D8%AA-%D9%85%D9%84%DB%8C-%D9%85%D8%AC%D9%84%D8%B3-%D8%B4%D9%88%D8%B1%D8%A7%DB%8C-%D9%86%DA%AF%D9%87%D8%A8%D8%A7%D9%86-%D8%A8%D9%87-%D9%82%D8%B3%D9%85%D8%AA-%D9%85%D8%B1%D8%A8%D9%88%D8%B7-%D8%A8%D9%87-%D8%A7%D8%B5%D8%AD%D8%A7%D8%A8",
-      "timestamp": 1797810500482
-    },
-    {
-      "title": "✴️ پایان جنگ با ایران اولویت اصلی است",
-      "source_link": "https://www.irna.ir/news/86355581/%D9%86%D9%85%D8%A7%DB%8C%D9%86%D8%AF%D9%87-%DA%A9%D9%86%DA%AF%D8%B1%D9%87-%D8%A2%D9%85%D8%B1%DB%8C%DA%A9%D8%A7-%D9%BE%D8%A7%DB%8C%D8%A7%D9%86-%D8%AF%D8%A7%D8%AF%D9%86-%D8%A8%D9%87-%D8%AC%D9%86%DA%AF-%D8%A8%D8%A7-%D8%A7%DB%8C%D8%B1%D8%A7%D9%86-%DB%8C%DA%A9%DB%8C-%D8%A7%D8%B2-%D8%A7%D9%88%D9%84%D9%88%DB%8C%D8%AA-%D9%87%D8%A7%DB%8C",
-      "timestamp": 1797810502499
-    },
-    {
-      "title": "✴️ آزمایشی شخصی‌سازی بلیت مترو در دو ایستگاه",
-      "source_link": "https://www.isna.ir/news/1405093020498/%D9%87%D9%85%D9%87-%DA%86%DB%8C%D8%B2-%D8%AF%D8%B1%D8%A8%D8%A7%D8%B1%D9%87-%D8%B4%D8%AE%D8%B5%DB%8C-%D8%B3%D8%A7%D8%B2%DB%8C-%D8%A8%D9%84%DB%8C%D8%AA-%D9%85%D8%AA%D8%B1%D9%88-%D8%A7%D8%AC%D8%B1%D8%A7%DB%8C-%D8%A2%D8%B2%D9%85%D8%A7%DB%8C%D8%B4%DB%8C-%D8%B7%D8%B1%D8%AD-%D8%AF%D8%B1-%D8%AF%D9%88-%D8%A7%DB%8C%D8%B3%D8%AA%DA%AF%D8%A7%D9%87",
-      "timestamp": 1797810504064
-    }
-  ],
+  "PUBLISHED_NEWS": [],
   "LAST_PROCESSED_SNIPPET": "قالیباف در نامه به پزشکیان از واردات خودرو در شرای",
-  "LAST_REPORT_TIME": 1797810505459,
+  "LAST_REPORT_TIME": 1797825665677,
   "APIFY_MONTH": "2026-12",
   "APIFY_ITEMS": 0,
   "APIFY_LAST_FETCH": 1797407594626,
   "MISTAKE_STATS": {
-    "جعل محتوا/مصاحبه": 141,
+    "جعل محتوا/مصاحبه": 142,
     "تیتر کلی": 7,
     "متن غیرفارسی": 6,
     "سمت اشتباه": 2,

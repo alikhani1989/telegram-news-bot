@@ -1,22 +1,5 @@
 [
   {
-    "timestamp": "2026-11-27T05:47:55.860Z",
-    "model": "Groq openai/gpt-oss-120b",
-    "items": [
-      {
-        "title": "✴️ کمیسیون کشاورزی افشای ۲۸۰ هزار تخلف",
-        "score": 100,
-        "issues": []
-      },
-      {
-        "title": "✴️ کمیسیون بهداشت و درمان بررسی نظام بهورزی",
-        "score": 100,
-        "issues": []
-      }
-    ],
-    "avgScore": 100
-  },
-  {
     "timestamp": "2026-11-27T07:17:39.194Z",
     "model": "Groq openai/gpt-oss-120b",
     "items": [
@@ -1239,5 +1222,17 @@
       }
     ],
     "avgScore": 88
+  },
+  {
+    "timestamp": "2026-12-21T04:01:01.495Z",
+    "model": "Groq openai/gpt-oss-120b",
+    "items": [
+      {
+        "title": "✴️ ۱۳ هزار پست بهورزی خالی در کشور",
+        "score": 100,
+        "issues": []
+      }
+    ],
+    "avgScore": 100
   }
 ]
