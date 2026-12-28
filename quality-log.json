@@ -1,29 +1,5 @@
 [
   {
-    "timestamp": "2026-12-03T16:47:55.048Z",
-    "model": "Groq openai/gpt-oss-120b",
-    "items": [
-      {
-        "title": "✴️ پایان جنگ با رفع تحریم‌ها و محاصره",
-        "score": 90,
-        "issues": [
-          "عبارات خشک خبری استفاده شده"
-        ]
-      },
-      {
-        "title": "✴️ شیوع آنفلوآنزا در فصل سرما طبیعی است",
-        "score": 100,
-        "issues": []
-      },
-      {
-        "title": "✴️ پیام تسلیت رئیس مجلس به همسر شهید",
-        "score": 100,
-        "issues": []
-      }
-    ],
-    "avgScore": 97
-  },
-  {
     "timestamp": "2026-12-04T09:08:30.067Z",
     "model": "Groq openai/gpt-oss-120b",
     "items": [
@@ -1251,5 +1227,17 @@
       }
     ],
     "avgScore": 85
+  },
+  {
+    "timestamp": "2026-12-28T19:47:06.054Z",
+    "model": "Groq openai/gpt-oss-120b",
+    "items": [
+      {
+        "title": "✴️ تخصیص اعتبار سفر رئیس‌جمهور به گلستان",
+        "score": 100,
+        "issues": []
+      }
+    ],
+    "avgScore": 100
   }
 ]
